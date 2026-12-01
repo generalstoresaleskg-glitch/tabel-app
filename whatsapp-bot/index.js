@@ -16,7 +16,7 @@ import pino from "pino";
 import QRCode from "qrcode";
 import makeWASocket, {
   DisconnectReason,
-  fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   makeCacheableSignalKeyStore,
 } from "@whiskeysockets/baileys";
 import { useRedisAuthState } from "./redis-auth-state.js";
@@ -90,6 +90,47 @@ let pairingUntil = 0;
 const PAIRING_WINDOW_MS = 10 * 60 * 1000;
 const isPairing = () => Date.now() < pairingUntil;
 
+// Версия клиента WhatsApp Web, с которой бот входит в WhatsApp. С 30.11.2026
+// (~22:46 UTC) WhatsApp отклоняет версию, зашитую в Baileys (2.3000.1043857760),
+// ошибкой 405 «Connection Failure» — бот не может войти ни на одном номере.
+// Поэтому актуальную версию берём прямо с web.whatsapp.com, а не из Baileys.
+// Если сайт недоступен — запасная версия из WA_VERSION (формат «2,3000,1056491763»),
+// затем встроенная в Baileys. Результат кэшируется на 10 минут, чтобы цикл
+// переподключений не долбил web.whatsapp.com.
+const WA_VERSION_FALLBACK = [2, 3000, 1056491763];
+let waVersionCache = null;
+
+async function resolveWaVersion() {
+  if (waVersionCache && Date.now() - waVersionCache.at < 10 * 60 * 1000) return waVersionCache.version;
+  let version = null;
+  let source = "";
+  try {
+    const live = await fetchLatestWaWebVersion({ signal: AbortSignal.timeout(10_000) });
+    if (live?.isLatest && Array.isArray(live.version)) {
+      version = live.version;
+      source = "web.whatsapp.com";
+    } else {
+      logger.warn({ err: live?.error?.message }, "Не удалось получить версию с web.whatsapp.com");
+    }
+  } catch (err) {
+    logger.warn({ err: err?.message }, "Не удалось получить версию с web.whatsapp.com");
+  }
+  if (!version) {
+    const fromEnv = (process.env.WA_VERSION || "").split(",").map((n) => Number(n.trim()));
+    if (fromEnv.length === 3 && fromEnv.every((n) => Number.isInteger(n) && n > 0)) {
+      version = fromEnv;
+      source = "WA_VERSION";
+    } else {
+      version = WA_VERSION_FALLBACK;
+      source = "запасная версия в коде";
+    }
+  }
+  logger.info({ version: version.join("."), source }, "Версия клиента WhatsApp");
+  // Живую версию запоминаем; запасную — нет, чтобы следующая попытка снова пробовала сайт.
+  if (source === "web.whatsapp.com") waVersionCache = { version, at: Date.now() };
+  return version;
+}
+
 async function startSock() {
   let { state, saveCreds, clearAll } = await useRedisAuthState(redis, SESSION_PREFIX);
   // Полупривязанная сессия: код запрашивали (Baileys уже записал номер в
@@ -107,7 +148,7 @@ async function startSock() {
     logger.info("Бот не привязан — жду, пока откроют /qr или /pair (сам в WhatsApp не стучусь).");
     return;
   }
-  const { version } = await fetchLatestBaileysVersion();
+  const version = await resolveWaVersion();
   // Вид устройства — тот же, под каким бот привязан с самого начала.
   // «Компьютер Mac» (Browsers.macOS) WhatsApp сейчас не принимает: и вход, и
   // новая привязка обрываются с кодом 428. Старую историю бот добирает сам
