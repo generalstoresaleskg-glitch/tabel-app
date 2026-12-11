@@ -23,6 +23,9 @@
 //   GREETING_COOLDOWN_HOURS  — 8
 //   GREETING_TEXT / GREETING_OFF_TEXT — свои тексты ({open} — час открытия)
 //   IGNORE_PHONES            — номера через запятую: им не отвечаем и не следим
+//   STAFF_GROUP_ID           — участников этой группы тоже (см. staff.js)
+
+import { createStaffList } from "./staff.js";
 
 const TZ_MS = 6 * 60 * 60 * 1000; // Бишкек, UTC+6 без перехода на летнее время
 const WAIT_KEY = "reply:wait";
@@ -68,6 +71,9 @@ export function setupResponder({ getSock, groupId, sendGroup, chatRef, textOf, l
   const GREETING_OFF =
     process.env.GREETING_OFF_TEXT ||
     "Саламатсызбы! 🌸 Здравствуйте! Спасибо, что написали в AYAY KYZ. Сейчас мы не на связи — ответим {when} с {open}:00. Ваше сообщение не потеряется.";
+
+  const staff = createStaffList({ getSock, chatRef, redis, logger });
+  const isIgnored = (chat, phone) => (!!phone && cfg.ignore.has(phone)) || staff.has(chat, phone);
 
   const alwaysOpen = cfg.workStart >= cfg.workEnd;
   const hourOf = (ms) => new Date(ms + TZ_MS).getUTCHours();
@@ -136,7 +142,8 @@ export function setupResponder({ getSock, groupId, sendGroup, chatRef, textOf, l
     if (!ms || age > 2 * 3600e3) return; // старое (досылка после переподключения) не трогаем
     const ref = await chatRef(key.remoteJid, key.remoteJidAlt);
     if (!ref) return; // группы, статусы и прочее
-    if (ref.phone && cfg.ignore.has(ref.phone)) return;
+    await staff.refresh();
+    if (isIgnored(ref.chat, ref.phone)) return;
     if (!(await redis.set(`reply:seen:${key.id}`, "1", "EX", 3600, "NX"))) return; // уже разобрано
 
     const text = (textOf(m.message) || "").trim();
@@ -223,12 +230,14 @@ export function setupResponder({ getSock, groupId, sendGroup, chatRef, textOf, l
 
   async function tick() {
     if (!cfg.enabled) return;
+    await staff.refresh();
     const now = Date.now();
     if (!isWorkTime(now)) return;
     const all = await redis.hgetall(WAIT_KEY);
     for (const [chat, raw] of Object.entries(all)) {
       const w = JSON.parse(raw);
-      if (now - w.first > 48 * 3600e3) {
+      // Сотрудник, попавший в очередь до обновления списка, из неё убирается.
+      if (isIgnored(chat, w.phone) || now - w.first > 48 * 3600e3) {
         await redis.hdel(WAIT_KEY, chat);
         continue;
       }
@@ -274,9 +283,12 @@ export function setupResponder({ getSock, groupId, sendGroup, chatRef, textOf, l
 
   // «/ждут» — кто сейчас остался без ответа.
   async function listWaiting() {
+    await staff.refresh();
     const all = await redis.hgetall(WAIT_KEY);
-    const rows = Object.values(all)
-      .map((r) => JSON.parse(r))
+    const rows = Object.entries(all)
+      .map(([chat, r]) => [chat, JSON.parse(r)])
+      .filter(([chat, w]) => !isIgnored(chat, w.phone))
+      .map(([, w]) => w)
       .sort((a, b) => a.first - b.first);
     if (!rows.length) return "✅ Все клиенты получили ответ.";
     const now = Date.now();
@@ -295,7 +307,7 @@ export function setupResponder({ getSock, groupId, sendGroup, chatRef, textOf, l
     if (!quoted && /^\s*\/\s*беру/i.test(text)) {
       const all = Object.entries(await redis.hgetall(WAIT_KEY))
         .map(([c, r]) => [c, JSON.parse(r)])
-        .filter(([, w]) => !w.taken)
+        .filter(([c, w]) => !w.taken && !isIgnored(c, w.phone))
         .sort((a, b) => a[1].first - b[1].first);
       chat = all[0]?.[0] || null;
       if (!chat) return "✅ Некого брать: все клиенты уже получили ответ или взяты в работу.";
