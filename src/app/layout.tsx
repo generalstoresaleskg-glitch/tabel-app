@@ -11,7 +11,6 @@ import { mondayOf, addDays, todayISO } from "@/lib/dates";
 import {
   getScheduleByWeek,
   getMissingShiftSlots,
-  getWeeksAwaitingOwnerApproval,
   getAssignableUsers,
 } from "@/lib/schedule-queries";
 import { buildUserColorMap, userColor } from "@/lib/user-color";
@@ -62,22 +61,17 @@ const loraCyrillic = localFont({
   display: "swap",
 });
 
-// "Требуется действие" — красная точка на аватаре: у владельца есть черновик,
-// ждущий его утверждения, либо (у владельца и управляющей) в графике текущей
-// или следующей недели не хватает обязательного сотрудника на какой-то точке.
+// "Требуется действие" — красная точка на аватаре: у владельца и управляющей,
+// если в неопубликованном графике текущей или следующей недели не хватает
+// обязательного сотрудника на какой-то точке.
 async function computeNeedsAttention(userId: string, role: string): Promise<boolean> {
   if (role !== "owner" && role !== "manager") return false;
-
-  if (role === "owner") {
-    const awaiting = await getWeeksAwaitingOwnerApproval();
-    if (awaiting.length > 0) return true;
-  }
 
   const currentWeekStart = mondayOf(todayISO());
   const nextWeekStart = addDays(currentWeekStart, 7);
   for (const weekStart of [currentWeekStart, nextWeekStart]) {
     const schedule = await getScheduleByWeek(weekStart);
-    if (!schedule || schedule.status !== "draft") continue;
+    if (!schedule || schedule.status === "published") continue;
     const missing = await getMissingShiftSlots(schedule.id, weekStart);
     if (missing.size > 0) return true;
   }

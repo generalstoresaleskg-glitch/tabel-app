@@ -6,7 +6,6 @@ import {
   getShiftsWithDetails,
   getAllActivePoints,
   getAssignableUsers,
-  getWeeksAwaitingOwnerApproval,
   getMissingShiftSlots,
   ShiftRow,
 } from "@/lib/schedule-queries";
@@ -15,9 +14,7 @@ import {
   copyPreviousWeek,
   addShift,
   deleteShift,
-  submitForApproval,
-  ownerApprove,
-  ownerReject,
+  publishSchedule,
 } from "./actions";
 import { checkIn, checkOut, markVisit } from "./attendance-actions";
 import { WeekGrid, CellEntry } from "@/components/week-grid";
@@ -25,13 +22,13 @@ import { buildUserColorMap } from "@/lib/user-color";
 
 const STATUS_LABEL: Record<string, string> = {
   draft: "Черновик",
-  pending_owner: "На утверждении у владельца",
+  pending_owner: "Черновик",
   published: "Опубликован",
 };
 
 const STATUS_BADGE: Record<string, string> = {
   draft: "badge-neutral",
-  pending_owner: "badge-warning",
+  pending_owner: "badge-neutral",
   published: "badge-success",
 };
 
@@ -130,56 +127,26 @@ async function WeekSection({
         <p className="text-sm text-slate-500">График на эту неделю ещё не составлен.</p>
       )}
 
-      {!readOnly && schedule?.status === "draft" && schedule.ownerComment && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-          Комментарий владельца: {schedule.ownerComment}
-        </div>
-      )}
-
-      {!readOnly && canManage && schedule?.status === "draft" && (
+      {!readOnly && canManage && schedule && schedule.status !== "published" && (
         <div className="card-pad flex flex-wrap items-center gap-3">
-          <form action={submitForApproval.bind(null, schedule.id)}>
-            <button className="btn-primary btn-sm">
-              {me.role === "owner" ? "Опубликовать график" : "Отправить на утверждение владельцу"}
-            </button>
+          <form action={publishSchedule.bind(null, schedule.id)}>
+            <button className="btn-primary btn-sm">Опубликовать график</button>
           </form>
           {missing.length > 0 && (
             <span className="text-sm text-amber-700">
               ⚠ Не хватает обязательного сотрудника на {missing.length}{" "}
               {missing.length === 1 ? "точке/дне" : "точках/днях"} — отмечены жёлтым в таблице ниже.
-              Отправить можно и так, но лучше сначала закрыть точки.
+              Опубликовать можно и так, но лучше сначала закрыть точки.
             </span>
           )}
         </div>
-      )}
-
-      {!readOnly && schedule?.status === "pending_owner" && me.role === "owner" && (
-        <div className="card-pad flex flex-wrap items-center gap-3">
-          <form action={ownerApprove.bind(null, schedule.id)}>
-            <button className="btn-primary btn-sm">Утвердить и опубликовать</button>
-          </form>
-          <form action={ownerReject.bind(null, schedule.id)} className="flex flex-1 min-w-[240px] gap-2">
-            <input name="comment" placeholder="Комментарий, что нужно поправить" className="input !py-1.5 !text-sm flex-1" />
-            <button className="btn-warning btn-sm">Вернуть на доработку</button>
-          </form>
-          {missing.length > 0 && (
-            <span className="w-full text-sm text-amber-700">
-              ⚠ Не хватает обязательного сотрудника на {missing.length}{" "}
-              {missing.length === 1 ? "точке/дне" : "точках/днях"} — отмечены жёлтым в таблице ниже.
-            </span>
-          )}
-        </div>
-      )}
-
-      {!readOnly && schedule?.status === "pending_owner" && me.role !== "owner" && (
-        <p className="text-sm text-slate-500">Ждём утверждения владельцем.</p>
       )}
 
       {!readOnly && canManage && schedule?.status === "published" && (
         <p className="text-sm text-slate-500">
           График опубликован, сотрудники уже его видят. Если что-то поменялось —
           просто нажмите на нужную ячейку в таблице ниже: можно добавить или убрать
-          человека, изменения применятся сразу, без повторного утверждения.
+          человека, изменения применятся сразу.
         </p>
       )}
 
@@ -192,7 +159,7 @@ async function WeekSection({
           missing={readOnly ? [] : missing}
           scheduleId={schedule.id}
           scheduleStatus={schedule.status}
-          canManage={!readOnly && canManage && (schedule.status === "draft" || schedule.status === "published")}
+          canManage={!readOnly && canManage}
           allowCheckIn={!readOnly}
           assignableUsers={assignableUsers}
           userColors={userColors}
@@ -228,9 +195,6 @@ export default async function SchedulePage({
 
   const requestedWeek = week ? mondayOf(week) : null;
   const isHistory = requestedWeek !== null && requestedWeek !== currentWeekStart && requestedWeek !== nextWeekStart;
-
-  const weeksAwaitingOwnerApproval =
-    me.role === "owner" ? await getWeeksAwaitingOwnerApproval() : [];
 
   if (isHistory) {
     const weekStart = requestedWeek!;
@@ -271,22 +235,6 @@ export default async function SchedulePage({
 
   return (
     <div className="space-y-8">
-      {weeksAwaitingOwnerApproval
-        .filter((w) => w !== currentWeekStart && w !== nextWeekStart)
-        .map((w) => (
-          <div
-            key={w}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
-          >
-            <span>
-              Черновик на неделе {formatDateHuman(w)}–{formatDateHuman(addDays(w, 6))} ждёт вашего утверждения.
-            </span>
-            <Link href={`/schedule?week=${w}`} className="btn-primary btn-sm">
-              Перейти и утвердить
-            </Link>
-          </div>
-        ))}
-
       <WeekSection
         weekStart={currentWeekStart}
         label="Текущая неделя"

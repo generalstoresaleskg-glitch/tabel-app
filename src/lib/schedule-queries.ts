@@ -85,7 +85,7 @@ export async function getAssignableUsers() {
 // Для каждой активной точки и каждого дня недели графика проверяем, есть ли
 // хотя бы одна обязательная смена (SHIFT). VISIT в счёт не идёт. Возвращает
 // набор ключей "pointId_date", которых не хватает — по нему в сетке рисуется
-// предупреждение, а submitForApproval/ownerApprove блокируют отправку.
+// предупреждение, публикацию это не блокирует.
 export async function getMissingShiftSlots(scheduleId: string, weekStart: string) {
   const activePoints = await getAllActivePoints();
   const dates = weekDates(weekStart);
@@ -107,14 +107,4 @@ export async function getMissingShiftSlots(scheduleId: string, weekStart: string
     }
   }
   return missing;
-}
-
-// Недели, черновик которых ждёт утверждения владельца — чтобы показать
-// напоминание владельцу независимо от того, на какую неделю сейчас открыт график.
-export async function getWeeksAwaitingOwnerApproval() {
-  const rows = await db
-    .select({ weekStart: schedules.weekStart })
-    .from(schedules)
-    .where(eq(schedules.status, "pending_owner"));
-  return [...new Set(rows.map((r) => r.weekStart))].sort();
 }

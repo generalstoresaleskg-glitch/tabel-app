@@ -44,7 +44,7 @@ export async function createDraftForWeek(weekStart: string) {
 
 // Создаёт черновик на неделю и копирует в него все задачи из графика
 // предыдущей недели (даты сдвигаются на +7 дней). Черновик проходит
-// обычный цикл согласования заново.
+// публикуется заново.
 export async function copyPreviousWeek(weekStart: string) {
   const me = await requireRole(["owner", "manager"]);
 
@@ -102,9 +102,7 @@ export async function addShift(scheduleId: string, formData: FormData) {
     .where(eq(schedules.id, scheduleId));
   const schedule = scheduleRows[0];
   if (!schedule) return;
-  if (!["draft", "published"].includes(schedule.status)) return;
-
-  const pointId = String(formData.get("pointId") ?? "");
+    const pointId = String(formData.get("pointId") ?? "");
   const userId = String(formData.get("userId") ?? "");
   const type = String(formData.get("type") ?? "SHIFT") as "SHIFT" | "VISIT";
   const selectedDates = formData.getAll("dates").map(String).filter(Boolean);
@@ -188,42 +186,20 @@ export async function deleteShift(shiftId: string, scheduleId: string) {
   revalidatePath("/schedule");
 }
 
-// Владелец публикует свой черновик сразу; черновик управляющей сначала уходит
-// владельцу на утверждение. Подтверждение сотрудниками не требуется —
-// опубликованный график сразу виден всем. Раньше здесь была жёсткая проверка
-// "обязательный сотрудник есть на каждой точке/дне" — теперь она не блокирует
-// отправку: пустые точки просто остаются видны жёлтым предупреждением в
-// сетке, отправлять/публиковать можно и с пробелами (график часто нужно
-// собирать постепенно, и жёсткий запрет только мешал).
-export async function submitForApproval(scheduleId: string) {
-  const me = await requireRole(["owner", "manager"]);
+// Кто составил график (владелец или управляющая), тот его и публикует —
+// отдельного утверждения владельцем нет. Опубликованный график сразу виден
+// всем. Пустые точки публикацию не блокируют: они остаются видны жёлтым
+// предупреждением в сетке. Статус pending_owner принимаем, чтобы можно было
+// опубликовать недели, отправленные на утверждение до отмены этого шага.
+export async function publishSchedule(scheduleId: string) {
+  await requireRole(["owner", "manager"]);
 
   const scheduleRows = await db
     .select()
     .from(schedules)
     .where(eq(schedules.id, scheduleId));
   const schedule = scheduleRows[0];
-  if (!schedule || schedule.status !== "draft") return;
-
-  const nextStatus = me.role === "owner" ? "published" : "pending_owner";
-
-  await db
-    .update(schedules)
-    .set({ status: nextStatus, updatedAt: new Date().toISOString() })
-    .where(eq(schedules.id, scheduleId));
-
-  revalidatePath("/schedule");
-}
-
-export async function ownerApprove(scheduleId: string) {
-  await requireRole(["owner"]);
-
-  const scheduleRows = await db
-    .select()
-    .from(schedules)
-    .where(eq(schedules.id, scheduleId));
-  const schedule = scheduleRows[0];
-  if (!schedule || schedule.status !== "pending_owner") return;
+  if (!schedule || schedule.status === "published") return;
 
   await db
     .update(schedules)
@@ -232,28 +208,3 @@ export async function ownerApprove(scheduleId: string) {
 
   revalidatePath("/schedule");
 }
-
-export async function ownerReject(scheduleId: string, formData: FormData) {
-  await requireRole(["owner"]);
-
-  const scheduleRows = await db
-    .select()
-    .from(schedules)
-    .where(eq(schedules.id, scheduleId));
-  const schedule = scheduleRows[0];
-  if (!schedule || schedule.status !== "pending_owner") return;
-
-  const comment = String(formData.get("comment") ?? "");
-
-  await db
-    .update(schedules)
-    .set({
-      status: "draft",
-      ownerComment: comment || null,
-      updatedAt: new Date().toISOString(),
-    })
-    .where(eq(schedules.id, scheduleId));
-
-  revalidatePath("/schedule");
-}
-
