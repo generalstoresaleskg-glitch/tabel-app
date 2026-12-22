@@ -1,4 +1,4 @@
-import { eq, and, gte, lte } from "drizzle-orm";
+import { eq, and, or, gte, lte } from "drizzle-orm";
 import { db } from "@/db";
 import { schedules, shifts, points, users, attendance } from "@/db/schema";
 import { weekDates } from "@/lib/dates";
@@ -58,7 +58,9 @@ export async function getShiftsInRange(
     .leftJoin(attendance, eq(attendance.shiftId, shifts.id))
     .where(
       and(
-        eq(schedules.status, "published"),
+        // С 22.12.2026 черновиков нет. Старые неопубликованные недели до этой
+        // даты в табель не попадают.
+        or(eq(schedules.status, "published"), gte(schedules.weekStart, "2026-12-21")),
         gte(shifts.date, startDate),
         lte(shifts.date, endDate)
       )
@@ -85,7 +87,7 @@ export async function getAssignableUsers() {
 // Для каждой активной точки и каждого дня недели графика проверяем, есть ли
 // хотя бы одна обязательная смена (SHIFT). VISIT в счёт не идёт. Возвращает
 // набор ключей "pointId_date", которых не хватает — по нему в сетке рисуется
-// предупреждение, публикацию это не блокирует.
+// предупреждение, это только подсказка.
 export async function getMissingShiftSlots(scheduleId: string, weekStart: string) {
   const activePoints = await getAllActivePoints();
   const dates = weekDates(weekStart);

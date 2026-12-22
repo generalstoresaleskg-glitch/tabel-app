@@ -25,9 +25,9 @@ export const points = pgTable("points", {
 });
 
 // Недельные графики
-// Статусы: draft (собирается) -> published (виден всем сразу, без утверждения
-// владельцем и без подтверждения сотрудниками). pending_owner и ownerComment
-// остались от прежнего шага утверждения, новые записи их не получают.
+// Черновиков и публикации нет: график виден всем сразу, новые записи получают
+// статус published. Значения draft/pending_owner и ownerComment остались в
+// старых записях.
 export const schedules = pgTable("schedules", {
   id: text("id").primaryKey(),
   weekStart: text("week_start").notNull(), // "2026-09-01" (понедельник недели)

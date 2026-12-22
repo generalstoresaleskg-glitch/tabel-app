@@ -10,27 +10,14 @@ import {
   ShiftRow,
 } from "@/lib/schedule-queries";
 import {
-  createDraftForWeek,
+  createWeek,
   copyPreviousWeek,
   addShift,
   deleteShift,
-  publishSchedule,
 } from "./actions";
 import { checkIn, checkOut, markVisit } from "./attendance-actions";
 import { WeekGrid, CellEntry } from "@/components/week-grid";
 import { buildUserColorMap } from "@/lib/user-color";
-
-const STATUS_LABEL: Record<string, string> = {
-  draft: "Черновик",
-  pending_owner: "Черновик",
-  published: "Опубликован",
-};
-
-const STATUS_BADGE: Record<string, string> = {
-  draft: "badge-neutral",
-  pending_owner: "badge-neutral",
-  published: "badge-success",
-};
 
 type PointLite = { id: string; name: string };
 type AssignableUser = { id: string; name: string; role: string };
@@ -106,14 +93,13 @@ async function WeekSection({
             {formatDateHuman(dates[0])}–{formatDateHuman(dates[6])}
           </h2>
         </div>
-        {schedule && <span className={STATUS_BADGE[schedule.status]}>{STATUS_LABEL[schedule.status]}</span>}
       </div>
 
       {!readOnly && canManage && !schedule && (
         <div className="card-pad flex flex-wrap items-center gap-3">
           <span className="text-sm text-slate-500">Графика на эту неделю ещё нет.</span>
-          <form action={createDraftForWeek.bind(null, weekStart)}>
-            <button className="btn-primary btn-sm">Создать черновик</button>
+          <form action={createWeek.bind(null, weekStart)}>
+            <button className="btn-primary btn-sm">Составить график</button>
           </form>
           {canCopyPrev && (
             <form action={copyPreviousWeek.bind(null, weekStart)}>
@@ -127,26 +113,16 @@ async function WeekSection({
         <p className="text-sm text-slate-500">График на эту неделю ещё не составлен.</p>
       )}
 
-      {!readOnly && canManage && schedule && schedule.status !== "published" && (
-        <div className="card-pad flex flex-wrap items-center gap-3">
-          <form action={publishSchedule.bind(null, schedule.id)}>
-            <button className="btn-primary btn-sm">Опубликовать график</button>
-          </form>
-          {missing.length > 0 && (
-            <span className="text-sm text-amber-700">
-              ⚠ Не хватает обязательного сотрудника на {missing.length}{" "}
-              {missing.length === 1 ? "точке/дне" : "точках/днях"} — отмечены жёлтым в таблице ниже.
-              Опубликовать можно и так, но лучше сначала закрыть точки.
-            </span>
-          )}
-        </div>
+      {!readOnly && canManage && schedule && (
+        <p className="text-sm text-slate-500">
+          Нажмите на ячейку, чтобы добавить или убрать человека — сотрудники видят изменения сразу.
+        </p>
       )}
 
-      {!readOnly && canManage && schedule?.status === "published" && (
-        <p className="text-sm text-slate-500">
-          График опубликован, сотрудники уже его видят. Если что-то поменялось —
-          просто нажмите на нужную ячейку в таблице ниже: можно добавить или убрать
-          человека, изменения применятся сразу.
+      {!readOnly && canManage && missing.length > 0 && (
+        <p className="text-sm text-amber-700">
+          ⚠ Не хватает обязательного сотрудника на {missing.length}{" "}
+          {missing.length === 1 ? "точке/дне" : "точках/днях"} — отмечены жёлтым в таблице ниже.
         </p>
       )}
 
@@ -158,7 +134,6 @@ async function WeekSection({
           cells={cells}
           missing={readOnly ? [] : missing}
           scheduleId={schedule.id}
-          scheduleStatus={schedule.status}
           canManage={!readOnly && canManage}
           allowCheckIn={!readOnly}
           assignableUsers={assignableUsers}

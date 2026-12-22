@@ -4,7 +4,7 @@ import { randomUUID } from "crypto";
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
-import { shifts, attendance, points, users, schedules } from "@/db/schema";
+import { shifts, attendance, points, users } from "@/db/schema";
 import { requireUser } from "@/lib/session";
 import { nowISO, minutesDiff, formatTimeHHMM } from "@/lib/dates";
 import { notifyWhatsApp } from "@/lib/notify";
@@ -13,12 +13,6 @@ async function getShiftContext(shiftId: string) {
   const shiftRows = await db.select().from(shifts).where(eq(shifts.id, shiftId));
   const shift = shiftRows[0];
   if (!shift) return null;
-  const scheduleRows = await db
-    .select()
-    .from(schedules)
-    .where(eq(schedules.id, shift.scheduleId));
-  const schedule = scheduleRows[0];
-  if (!schedule || schedule.status !== "published") return null;
   const pointRows = await db.select().from(points).where(eq(points.id, shift.pointId));
   const userRows = await db.select().from(users).where(eq(users.id, shift.userId));
   const attRows = await db

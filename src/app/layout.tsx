@@ -62,7 +62,7 @@ const loraCyrillic = localFont({
 });
 
 // "Требуется действие" — красная точка на аватаре: у владельца и управляющей,
-// если в неопубликованном графике текущей или следующей недели не хватает
+// если в графике текущей или следующей недели не хватает
 // обязательного сотрудника на какой-то точке.
 async function computeNeedsAttention(userId: string, role: string): Promise<boolean> {
   if (role !== "owner" && role !== "manager") return false;
@@ -71,7 +71,7 @@ async function computeNeedsAttention(userId: string, role: string): Promise<bool
   const nextWeekStart = addDays(currentWeekStart, 7);
   for (const weekStart of [currentWeekStart, nextWeekStart]) {
     const schedule = await getScheduleByWeek(weekStart);
-    if (!schedule || schedule.status === "published") continue;
+    if (!schedule) continue;
     const missing = await getMissingShiftSlots(schedule.id, weekStart);
     if (missing.size > 0) return true;
   }

@@ -86,7 +86,6 @@ export function WeekGrid({
   cells,
   missing,
   scheduleId,
-  scheduleStatus,
   canManage,
   allowCheckIn,
   assignableUsers,
@@ -103,7 +102,6 @@ export function WeekGrid({
   cells: Record<string, Record<string, CellEntry[]>>;
   missing: string[];
   scheduleId: string | null;
-  scheduleStatus: "draft" | "pending_owner" | "published" | null;
   canManage: boolean;
   allowCheckIn: boolean;
   assignableUsers: AssignableUser[];
@@ -229,8 +227,7 @@ export function WeekGrid({
                 const showCheckIn =
                   allowCheckIn &&
                   e.isMe &&
-                  selected.date === today &&
-                  scheduleStatus === "published";
+                  selected.date === today;
                 return (
                   <div
                     key={e.shiftId}

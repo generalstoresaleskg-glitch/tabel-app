@@ -23,7 +23,7 @@ async function logChange(
   });
 }
 
-export async function createDraftForWeek(weekStart: string) {
+export async function createWeek(weekStart: string) {
   const me = await requireRole(["owner", "manager"]);
 
   const existingRows = await db
@@ -35,16 +35,16 @@ export async function createDraftForWeek(weekStart: string) {
   await db.insert(schedules).values({
     id: randomUUID(),
     weekStart,
-    status: "draft",
+    status: "published",
     createdBy: me.id,
   });
 
   revalidatePath("/schedule");
 }
 
-// Создаёт черновик на неделю и копирует в него все задачи из графика
-// предыдущей недели (даты сдвигаются на +7 дней). Черновик проходит
-// публикуется заново.
+// Создаёт график на неделю и копирует в него все задачи из графика
+// предыдущей недели (даты сдвигаются на +7 дней). Всё, что в графике,
+// сотрудники видят сразу — черновиков и публикации нет.
 export async function copyPreviousWeek(weekStart: string) {
   const me = await requireRole(["owner", "manager"]);
 
@@ -65,7 +65,7 @@ export async function copyPreviousWeek(weekStart: string) {
   await db.insert(schedules).values({
     id: newScheduleId,
     weekStart,
-    status: "draft",
+    status: "published",
     createdBy: me.id,
   });
 
@@ -145,14 +145,12 @@ export async function addShift(scheduleId: string, formData: FormData) {
       note: type === "VISIT" ? note : null,
     });
 
-    if (schedule.status === "published") {
-      await logChange(
-        scheduleId,
-        shiftId,
-        me.id,
-        `Добавлена ${type === "SHIFT" ? "смена" : "визит-задача"} на ${date}`
-      );
-    }
+    await logChange(
+      scheduleId,
+      shiftId,
+      me.id,
+      `Добавлена ${type === "SHIFT" ? "смена" : "визит-задача"} на ${date}`
+    );
   }
 
   revalidatePath("/schedule");
@@ -174,37 +172,12 @@ export async function deleteShift(shiftId: string, scheduleId: string) {
 
   await db.delete(shifts).where(eq(shifts.id, shiftId));
 
-  if (schedule.status === "published") {
-    await logChange(
-      scheduleId,
-      null,
-      me.id,
-      `Удалена задача на ${shift.date} (точка/сотрудник изменены или отменены)`
-    );
-  }
-
-  revalidatePath("/schedule");
-}
-
-// Кто составил график (владелец или управляющая), тот его и публикует —
-// отдельного утверждения владельцем нет. Опубликованный график сразу виден
-// всем. Пустые точки публикацию не блокируют: они остаются видны жёлтым
-// предупреждением в сетке. Статус pending_owner принимаем, чтобы можно было
-// опубликовать недели, отправленные на утверждение до отмены этого шага.
-export async function publishSchedule(scheduleId: string) {
-  await requireRole(["owner", "manager"]);
-
-  const scheduleRows = await db
-    .select()
-    .from(schedules)
-    .where(eq(schedules.id, scheduleId));
-  const schedule = scheduleRows[0];
-  if (!schedule || schedule.status === "published") return;
-
-  await db
-    .update(schedules)
-    .set({ status: "published", updatedAt: new Date().toISOString() })
-    .where(eq(schedules.id, scheduleId));
+  await logChange(
+    scheduleId,
+    null,
+    me.id,
+    `Удалена задача на ${shift.date} (точка/сотрудник изменены или отменены)`
+  );
 
   revalidatePath("/schedule");
 }
